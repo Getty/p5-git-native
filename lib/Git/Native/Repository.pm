@@ -19,6 +19,7 @@ use Git::Native::Tree ();
 use Git::Native::TreeBuilder ();
 use Git::Native::Commit ();
 use Git::Native::Config ();
+use Git::Native::Layout ();
 use Git::Native::Index ();
 use Git::Native::Signature ();
 use Git::Native::Oid ();
@@ -348,8 +349,8 @@ sub commit_create {
     );
   }
   else {
-    # Pack pointer array. Each pointer is a 64-bit value on x86_64.
-    my $parents_buf = pack 'J*', @parent_handles;
+    # Pack the pointer array, each pointer at the platform's pointer width.
+    my $parents_buf = join '', map { Git::Native::Layout::pack_ptr($_) } @parent_handles;
     my ($parents_p) = scalar_to_buffer($parents_buf);
     check_rc Git::Libgit2::FFI::git_commit_create(
       $oid_p, $self->_handle, $args{update_ref},
@@ -548,8 +549,9 @@ sub tag_delete {
 
 sub tag_names {
   my ( $self, %opts ) = @_;
-  # git_strarray on stack: {char **strings; size_t count} = 16 bytes.
-  my $buf = "\0" x 16;
+  # git_strarray on stack: {char **strings; size_t count}.
+  my $l   = Git::Native::Layout::default();
+  my $buf = "\0" x $l->{strarray_size};
   my ($p) = FFI::Platypus::Buffer::scalar_to_buffer($buf);
   if ( $opts{pattern} ) {
     check_rc Git::Libgit2::FFI::git_tag_list_match( $p, $opts{pattern}, $self->_handle );
@@ -557,8 +559,10 @@ sub tag_names {
   else {
     check_rc Git::Libgit2::FFI::git_tag_list( $p, $self->_handle );
   }
-  # Unpack strings ptr (at offset 0) and count (at offset 8).
-  my ( $strings_ptr, $count ) = unpack 'Q Q', $buf;
+  # Strings ptr at offset 0, count (a size_t) behind it.
+  my $strings_ptr = Git::Native::Layout::unpack_ptr( substr $buf, 0, $l->{ptr_size} );
+  my $count       = Git::Native::Layout::unpack_ptr(
+    substr( $buf, $l->{strarray_count}, $l->{size_t_size} ) );
   my @names;
   if ( $count > 0 && $strings_ptr ) {
     my $ffi = Git::Libgit2::FFI::ffi();

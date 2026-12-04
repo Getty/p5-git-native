@@ -1,6 +1,9 @@
 Revision history for Git-Native
 
 {{$NEXT}}
+  - Works on perls with 32-bit pointers and integers (i686): struct offsets
+    and sizes follow the platform, and 64-bit timestamps and sizes are read
+    without 64-bit pack templates.
   - Require Git::Libgit2 0.009 and use its git_remote_pushurl binding instead
     of attaching the function locally.
   - Config: delete_all($key) removes every value of a multivar from the

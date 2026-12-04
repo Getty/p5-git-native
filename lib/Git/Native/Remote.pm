@@ -13,6 +13,7 @@ use Git::Libgit2 qw(
 use Git::Native::Error qw( check_rc );
 use FFI::Platypus::Buffer qw( scalar_to_buffer );
 use FFI::Platypus::Memory qw( memcpy malloc free );
+use Git::Native::Layout ();
 use Git::Native::Credential ();
 use Git::Native::Remote::Result ();
 use MIME::Base64 qw( encode_base64 decode_base64 );
@@ -57,6 +58,8 @@ use Digest::SHA qw( sha1 sha256 hmac_sha1 );
 # instead of from this block; a stale value here would land on `update_refs`,
 # which libgit2 1.9 prefers over `update_tips` and calls.
 # Allocate buffers a bit larger than the C struct for forward-compat.
+our $LAYOUT;
+BEGIN { $LAYOUT = Git::Native::Layout::default() }
 use constant {
   GIT_REMOTE_CALLBACKS_VERSION => 1,
   GIT_FETCH_OPTIONS_VERSION    => 1,
@@ -66,25 +69,22 @@ use constant {
   FETCH_OPTIONS_SIZE  => 384,   # actual 1.5: 208
   PUSH_OPTIONS_SIZE   => 384,   # actual 1.5: 192
 
-  # git_remote_callbacks field offsets (1.5.x layout, probed). Fields are
-  # 8-byte fn pointers; the only non-pointer field is `version` (uint32 at
-  # offset 0, padded 4 bytes to align the pointers at offset 8). `update_tips`
-  # and `push_update_reference` are at offsets 48 and 72 respectively; both
-  # sit well before payload (104) so the 256-byte allocation has plenty of
-  # headroom for newer libgit2 that adds more fields after payload.
-  CALLBACKS_CRED_OFFSET              => 24,   # credentials cb pointer
-  CALLBACKS_CERTCHECK_OFFSET         => 32,   # certificate_check cb pointer
-  CALLBACKS_UPDATE_TIPS_OFFSET       => 48,   # update_tips cb pointer
-  CALLBACKS_PUSH_UPDATE_REF_OFFSET   => 72,   # push_update_reference cb pointer
-  CALLBACKS_PUSH_NEGOTIATION_OFFSET  => 80,   # push_negotiation cb pointer
-  CALLBACKS_PAYLOAD_OFFSET           => 104,  # payload void*
+  # git_remote_callbacks, git_push_update and git_remote_head offsets come from
+  # Git::Native::Layout, derived from the pointer size (the 64-bit values are
+  # 24, 32, 48, 72, 80, 104 for the callbacks and 0, 8, 16, 36 for a push
+  # update). Fields are function pointers after `version`; `payload` ends the
+  # part that is stable from libgit2 1.5 to 1.9.
+  CALLBACKS_CRED_OFFSET              => $LAYOUT->{callbacks_credentials},
+  CALLBACKS_CERTCHECK_OFFSET         => $LAYOUT->{callbacks_certificate_check},
+  CALLBACKS_UPDATE_TIPS_OFFSET       => $LAYOUT->{callbacks_update_tips},
+  CALLBACKS_PUSH_UPDATE_REF_OFFSET   => $LAYOUT->{callbacks_push_update_reference},
+  CALLBACKS_PUSH_NEGOTIATION_OFFSET  => $LAYOUT->{callbacks_push_negotiation},
+  CALLBACKS_PAYLOAD_OFFSET           => $LAYOUT->{callbacks_payload},
 
-  # git_push_update: char *src_refname, char *dst_refname, git_oid src,
-  # git_oid dst (20 bytes each, no padding between them).
-  PUSH_UPDATE_SRC_REFNAME_OFFSET => 0,
-  PUSH_UPDATE_DST_REFNAME_OFFSET => 8,
-  PUSH_UPDATE_SRC_OID_OFFSET     => 16,
-  PUSH_UPDATE_DST_OID_OFFSET     => 36,
+  PUSH_UPDATE_SRC_REFNAME_OFFSET => $LAYOUT->{push_update_src_refname},
+  PUSH_UPDATE_DST_REFNAME_OFFSET => $LAYOUT->{push_update_dst_refname},
+  PUSH_UPDATE_SRC_OID_OFFSET     => $LAYOUT->{push_update_src_oid},
+  PUSH_UPDATE_DST_OID_OFFSET     => $LAYOUT->{push_update_dst_oid},
 
   # git_cert_t (cert.cert_type @ offset 0)
   GIT_CERT_X509            => 1,
@@ -94,13 +94,11 @@ use constant {
   GIT_CERT_SSH_SHA1   => 2,
   GIT_CERT_SSH_SHA256 => 4,
 
-  FETCH_OPTS_CALLBACKS_OFFSET => 8,    # callbacks struct (embedded)
+  FETCH_OPTS_CALLBACKS_OFFSET => $LAYOUT->{fetch_options_callbacks},  # embedded
+  PUSH_OPTS_CALLBACKS_OFFSET  => $LAYOUT->{push_options_callbacks},
 
-  PUSH_OPTS_CALLBACKS_OFFSET  => 8,
-
-  REMOTE_HEAD_NAME_OFFSET => 48,
-  REMOTE_HEAD_SIZE        => 64,
-  PTR_SIZE                => 8,
+  REMOTE_HEAD_NAME_OFFSET => $LAYOUT->{remote_head_name},
+  PTR_SIZE                => $LAYOUT->{ptr_size},
 };
 
 has _handle => ( is => 'rw', required => 1 );
@@ -229,10 +227,8 @@ sub list_refs {
     # offset REMOTE_HEAD_NAME_OFFSET.
     my $ffi = Git::Libgit2::FFI::ffi();
     for ( my $i = 0; $i < $count; $i++ ) {
-      my $head_ptr = unpack 'J',
-        _peek_bytes( $heads_arr + $i * PTR_SIZE, PTR_SIZE );
-      my $name_ptr = unpack 'J',
-        _peek_bytes( $head_ptr + REMOTE_HEAD_NAME_OFFSET, PTR_SIZE );
+      my $head_ptr = _peek_ptr( $heads_arr + $i * PTR_SIZE );
+      my $name_ptr = _peek_ptr( $head_ptr + REMOTE_HEAD_NAME_OFFSET );
       my $name = $ffi->cast( 'opaque' => 'string', $name_ptr );
       CORE::push @names, $name;
     }
@@ -258,9 +254,9 @@ sub _connect {
     my $ptr_val = Git::Libgit2::FFI::ffi->cast(
       'git_credential_acquire_cb' => 'opaque', $thunk,
     );
-    my $pkt = pack 'J', $ptr_val;
+    my $pkt = Git::Native::Layout::pack_ptr($ptr_val);
     my ($pkt_p) = scalar_to_buffer($pkt);
-    memcpy( $cb_ptr + CALLBACKS_CRED_OFFSET, $pkt_p, 8 );
+    memcpy( $cb_ptr + CALLBACKS_CRED_OFFSET, $pkt_p, PTR_SIZE );
     CORE::push @keep, \$pkt;
   }
   _install_certcheck( $cb_ptr, 0, \@keep, $self->_ssh_port($direction) );
@@ -314,6 +310,12 @@ sub _peek_bytes {
   return $buf;
 }
 
+# The pointer stored at $addr, read at the platform's pointer width.
+sub _peek_ptr {
+  my ($addr) = @_;
+  return Git::Native::Layout::unpack_ptr( _peek_bytes( $addr, PTR_SIZE ) );
+}
+
 # libgit2 git_remote_push does NOT expand wildcard refspecs (unlike CLI
 # git). We do it here: for each `+?src:dst` refspec containing `*`,
 # enumerate matching local refs and emit one explicit refspec per ref.
@@ -364,10 +366,11 @@ sub _build_strarray {
     my ($p) = scalar_to_buffer($s);
     CORE::push @ptrs, $p;
   }
-  my $strings_buf = pack 'J*', @ptrs;
+  my $strings_buf = join '', map { Git::Native::Layout::pack_ptr($_) } @ptrs;
   my ($strings_ptr) = scalar_to_buffer($strings_buf);
 
-  my $strarray = pack 'JJ', $strings_ptr, scalar(@copies);
+  my $strarray = Git::Native::Layout::pack_ptr($strings_ptr)
+    . Git::Native::Layout::pack_ptr( scalar(@copies), $LAYOUT->{size_t_size} );
   my ($sa_ptr) = scalar_to_buffer($strarray);
 
   # Keep refs to every buffer that owns memory referenced from $strarray.
@@ -393,10 +396,10 @@ sub _build_fetch_options {
     my $cb_ptr_val = Git::Libgit2::FFI::ffi->cast(
       'git_credential_acquire_cb' => 'opaque', $cb_thunk,
     );
-    my $cb_buf = pack 'J', $cb_ptr_val;
+    my $cb_buf = Git::Native::Layout::pack_ptr($cb_ptr_val);
     my ($cb_buf_ptr) = scalar_to_buffer($cb_buf);
     memcpy( $opts_ptr + FETCH_OPTS_CALLBACKS_OFFSET + CALLBACKS_CRED_OFFSET,
-            $cb_buf_ptr, 8 );
+            $cb_buf_ptr, PTR_SIZE );
     CORE::push @keep, \$cb_buf;
   }
 
@@ -408,10 +411,10 @@ sub _build_fetch_options {
     my $ptr_val = Git::Libgit2::FFI::ffi->cast(
       'git_remote_update_tips_cb' => 'opaque', $update_tips_thunk,
     );
-    my $buf = pack 'J', $ptr_val;
+    my $buf = Git::Native::Layout::pack_ptr($ptr_val);
     my ($bp) = scalar_to_buffer($buf);
     memcpy( $opts_ptr + FETCH_OPTS_CALLBACKS_OFFSET
-            + CALLBACKS_UPDATE_TIPS_OFFSET, $bp, 8 );
+            + CALLBACKS_UPDATE_TIPS_OFFSET, $bp, PTR_SIZE );
     CORE::push @keep, \$buf;
   }
 
@@ -444,10 +447,10 @@ sub _build_push_options {
     my $cb_ptr_val = Git::Libgit2::FFI::ffi->cast(
       'git_credential_acquire_cb' => 'opaque', $cb_thunk,
     );
-    my $cb_buf = pack 'J', $cb_ptr_val;
+    my $cb_buf = Git::Native::Layout::pack_ptr($cb_ptr_val);
     my ($cb_buf_ptr) = scalar_to_buffer($cb_buf);
     memcpy( $opts_ptr + PUSH_OPTS_CALLBACKS_OFFSET + CALLBACKS_CRED_OFFSET,
-            $cb_buf_ptr, 8 );
+            $cb_buf_ptr, PTR_SIZE );
     CORE::push @keep, \$cb_buf;
   }
 
@@ -459,10 +462,10 @@ sub _build_push_options {
     my $ptr_val = Git::Libgit2::FFI::ffi->cast(
       'git_push_update_reference_cb' => 'opaque', $push_update_thunk,
     );
-    my $buf = pack 'J', $ptr_val;
+    my $buf = Git::Native::Layout::pack_ptr($ptr_val);
     my ($bp) = scalar_to_buffer($buf);
     memcpy( $opts_ptr + PUSH_OPTS_CALLBACKS_OFFSET
-            + CALLBACKS_PUSH_UPDATE_REF_OFFSET, $bp, 8 );
+            + CALLBACKS_PUSH_UPDATE_REF_OFFSET, $bp, PTR_SIZE );
     CORE::push @keep, \$buf;
   }
 
@@ -470,10 +473,10 @@ sub _build_push_options {
     my $ptr_val = Git::Libgit2::FFI::ffi->cast(
       'git_push_negotiation_cb' => 'opaque', $negotiation_thunk,
     );
-    my $buf = pack 'J', $ptr_val;
+    my $buf = Git::Native::Layout::pack_ptr($ptr_val);
     my ($bp) = scalar_to_buffer($buf);
     memcpy( $opts_ptr + PUSH_OPTS_CALLBACKS_OFFSET
-            + CALLBACKS_PUSH_NEGOTIATION_OFFSET, $bp, 8 );
+            + CALLBACKS_PUSH_NEGOTIATION_OFFSET, $bp, PTR_SIZE );
     CORE::push @keep, \$buf;
   }
 
@@ -545,9 +548,9 @@ sub _make_credential_thunk {
 
     # *out_ptr = cred_handle  (write 8 bytes of pointer to the address
     # the caller gave us)
-    my $pkt = pack 'J', $cred_handle;
+    my $pkt = Git::Native::Layout::pack_ptr($cred_handle);
     my ($pkt_p) = scalar_to_buffer($pkt);
-    memcpy( $out_ptr, $pkt_p, 8 );
+    memcpy( $out_ptr, $pkt_p, PTR_SIZE );
 
     return 0;
   });
@@ -689,7 +692,7 @@ sub _make_push_negotiation_thunk {
     my $verdict = eval {
       my @updates;
       for my $i ( 0 .. $len - 1 ) {
-        my $u = unpack 'J', _peek_bytes( $updates_ptr + $i * PTR_SIZE, PTR_SIZE );
+        my $u = _peek_ptr( $updates_ptr + $i * PTR_SIZE );
         CORE::push @updates, {
           src_refname => _peek_cstring( $u + PUSH_UPDATE_SRC_REFNAME_OFFSET ),
           dst_refname => _peek_cstring( $u + PUSH_UPDATE_DST_REFNAME_OFFSET ),
@@ -716,7 +719,7 @@ sub _make_push_negotiation_thunk {
 # The string a char* stored at $addr points to, or undef for NULL.
 sub _peek_cstring {
   my ($addr) = @_;
-  my $ptr = unpack 'J', _peek_bytes( $addr, PTR_SIZE );
+  my $ptr = _peek_ptr($addr);
   return undef unless $ptr;
   return Git::Libgit2::FFI::ffi()->cast( 'opaque' => 'string', $ptr );
 }
@@ -766,7 +769,8 @@ sub _local_oid_hex {
 
 # Write a certificate_check closure into a callbacks struct. $cb_base is the
 # offset of the embedded git_remote_callbacks within $struct_ptr (0 for a
-# bare callbacks struct, 8 for fetch/push options). Pushes keepalives.
+# bare callbacks struct, FETCH_OPTS_CALLBACKS_OFFSET or
+# PUSH_OPTS_CALLBACKS_OFFSET for fetch/push options). Pushes keepalives.
 # $ssh_port is the port the operation connects to (see _ssh_port): libgit2
 # passes the callback the host name only, and known_hosts files a host under
 # its port.
@@ -783,9 +787,9 @@ sub _install_certcheck {
   my $ptr_val = Git::Libgit2::FFI::ffi->cast(
     'git_transport_certificate_check_cb' => 'opaque', $thunk,
   );
-  my $buf = pack 'J', $ptr_val;
+  my $buf = Git::Native::Layout::pack_ptr($ptr_val);
   my ($bp) = scalar_to_buffer($buf);
-  memcpy( $struct_ptr + $cb_base + CALLBACKS_CERTCHECK_OFFSET, $bp, 8 );
+  memcpy( $struct_ptr + $cb_base + CALLBACKS_CERTCHECK_OFFSET, $bp, PTR_SIZE );
   CORE::push @$keep, \$buf;
   return;
 }
