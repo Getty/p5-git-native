@@ -1,0 +1,29 @@
+---
+class: standard
+completed: 2026-12-04T22:20:26Z
+created: 2026-12-04T22:14:42Z
+id: 52
+priority: high
+started: 2026-12-04T22:20:26Z
+status: done
+tags:
+- bug
+- portability
+title: t/67 reads signature pointers without 'Q'; probes quiet on empty cflags
+updated: 2026-12-04T22:20:26Z
+---
+
+Follow-up from the 32-bit fix. With the new lib, `bin/smoke --perl 32int p5-git-native` passes everything except t/67-signature.t test 5:
+
+    Caught exception in subtest: Invalid type 'Q' in unpack at t/67-signature.t line 106.
+
+The test reads the author's name/email pointers itself with `unpack 'Q Q', ... 'string(16)'`. That is the same 8-byte assumption the lib no longer makes.
+
+On that image Alien::Libgit2->cflags is undefined (a separate bug, filed on p5-alien-libgit2). t/75-cert-hostkey-layout.t:96, t/80-push-negotiation-layout.t:80 and t/89-struct-layout.t:225 then warn "Use of uninitialized value in split" before they skip.
+
+Done when:
+- t/67 reads the two pointers at the platform width (Git::Native::Layout's pointer reader, or an FFI cast to opaque[2]), not with 'Q'. Other tests in t/ do not pack or unpack 'Q'/'q' or use fixed 8-byte pointer offsets either: grep and fix them the same way, and list them on the card.
+- The three probes handle an undefined cflags without a warning (`// ''` is fine, the dist requires perl 5.020) and still skip with their reason.
+- No Changes line (tests only). The hub reruns `bin/smoke --perl 32int p5-git-native`.
+
+de02f17 on ct-1204q. Fixed: t/67 (Q -> opaque[2]), t/66 (JJ/16 -> ptrsize via Layout::unpack_ptr), t/52 (8-byte out cell and J -> ptrsize/unpack_ptr); t/75,80,89 cflags // ''. Other greps found no Q/q packs. Offline suite 64 files/625 tests PASS (live ssh/https skip). Not verified on 32int image (hub reruns).
