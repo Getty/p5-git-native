@@ -1,0 +1,34 @@
+---
+class: standard
+completed: 2026-12-04T21:33:51Z
+created: 2026-12-04T21:19:17Z
+id: 51
+priority: high
+started: 2026-12-04T21:33:51Z
+status: done
+tags:
+- bug
+- portability
+title: Struct layout portable to 32-bit perls (no 'Q', no 8-byte pointer offsets)
+updated: 2026-12-04T21:33:51Z
+---
+
+Pre-release smoke with a 32-bit perl (bin/smoke --perl 32int: perl 5.40 built on i386, ivsize 4, ptrsize 4, the setup CPAN smokers report as i686-linux-thread-multi) fails 12 test files: t/20, t/32, t/33, t/34, t/49, t/63, t/67, t/69, t/74, t/79, t/83, t/84. Six of them die with SIGSEGV (wstat 139). The rest die with:
+
+    Invalid type 'Q' in unpack at .../Git/Native/Signature.pm line 53
+    Invalid type 'Q' in unpack at .../Git/Native/Repository.pm line 561
+
+libgit2 itself builds and runs on that perl (Git::Libgit2's suite passes apart from its layout test). The breakage is in how Git::Native reads and writes C structs:
+- `unpack 'Q Q q l'` (Signature.pm from_handle) and `unpack 'Q Q'` (Repository.pm tag list, git_strarray). 'Q' and 'q' do not exist on a perl without 64-bit integers.
+- Remote.pm: CALLBACKS_*_OFFSET (24, 32, 48, 72, 80, 104), PUSH_UPDATE_*_OFFSET, REMOTE_HEAD_NAME_OFFSET 48 and PTR_SIZE 8 assume 8-byte pointers. On a 4-byte-pointer build the callbacks land in the wrong slots, which explains the segfaults.
+- git_strarray is {char **; size_t}, which is 8 bytes there, not 16.
+- git_signature.when.time is a 64-bit git_time_t. Its alignment inside the struct follows the ABI (4 on i386), so `offset` moves too.
+
+Done when:
+- Struct offsets and sizes come from the platform: `$ffi->sizeof('opaque')`, `sizeof('size_t')`, `sizeof('int')` or `$Config{ptrsize}` and alignment rules, or FFI::Platypus::Record. No hardcoded 8-byte pointer layout is left in lib/. Pointers and size_t are read at their real width, not with 'Q'. A 64-bit git_time_t is read in a way that works where ivsize is 4: two 32-bit halves combined, a sizeof-checked cast, or similar. It is exact for real timestamps.
+- A test asserts the derived offsets against libgit2's own initialised structs where that is possible (git_remote_init_callbacks, git_fetch_options_init and similar, the way Git::Libgit2 probes fetch_options.prune). On the 64-bit build the derived values are exactly the old constants. That test is red against the current lib on the 32int image (the hub runs it), and green on 64-bit.
+- `bin/smoke --perl 32int p5-git-native` passes. The hub runs it; say on the card which files you could only reason about rather than run. If you cannot run a 32-bit perl yourself, a unit test can drive the offset helper with ptrsize 4 and 8 parameters.
+- Only if a part cannot be made portable with reasonable effort: declare a 64-bit requirement instead, as File::SOPS does (Makefile.PL prints "OS unsupported" and exits 0 when $Config{ivsize} < 8, so smokers report NA). Put the reasoning on the card. Portable is the goal.
+- Changes: one line under {{$NEXT}} for users (works on 32-bit perls), with no card number.
+
+ct-1204k commit 93ccb9d. New Git::Native::Layout derives all offsets from ptrsize/sizesize; Remote/Signature/Repository use it: no 'Q'/'q', no 8-byte memcpy, git_time_t read as two 32-bit halves. Decision: no probe for signature time alignment; 2*ptrsize is a multiple of 8 on both widths, so time at 2P, offset at 2P+8. fetch_options.callbacks is 4 on 32-bit (8 on 64-bit), push_options.callbacks stays 8. 64-bit values equal the old constants (t/89). Run here: prove -lr t/ on 64-bit, 64 files / 625 tests green; live t/40, t/41 skip (no env vars). Red proof: Layout forced to ptr_size 4 on 64-bit makes t/89 fail and SEGVs. Only reasoned, not run: every real 32-bit run (t/20 32 33 34 49 63 67 69 74 79 83 84); no -m32 libc headers here, so the i386 values are derived from ABI rules, t/89 probes them against git2.h on the 32int image. Also found: Git::Libgit2 0.008 installed here, cpanfile requires 0.009.
