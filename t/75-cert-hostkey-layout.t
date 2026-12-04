@@ -93,7 +93,7 @@ sub run_capturing {
   return ( $out, one_line($err), one_line($log) );
 }
 
-my @cflags = split ' ', Alien::Libgit2->cflags;
+my @cflags = split ' ', Alien::Libgit2->cflags // '';
 
 my ( $obj, $compile_err, $compile_log ) = run_capturing(sub {
   $builder->compile(
