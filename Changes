@@ -1,6 +1,9 @@
 Revision history for Git-Native
 
 {{$NEXT}}
+  - The test suite no longer needs the git command line in t/81 (git
+    hash-object --literally needs git 2.2), so it passes on hosts with an
+    older git.
   - Works on perls with 32-bit pointers and integers (i686): struct offsets
     and sizes follow the platform, and 64-bit timestamps and sizes are read
     without 64-bit pack templates.
