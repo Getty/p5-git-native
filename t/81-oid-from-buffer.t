@@ -2,24 +2,29 @@
 use Test2::V0;
 use lib 't/lib';
 use TestRepo;
-use File::Temp qw( tempfile );
+use Digest::SHA qw( sha1_hex );
+use File::Find ();
 use Git::Native;
 use Git::Native::Oid;
 
 # Oid->from_buffer hashes a Perl buffer as a git object of a given type without
-# a repository and without writing anything (git_odb_hash). git hash-object
-# is the reference: same bytes, same type, same oid.
+# a repository and without writing anything (git_odb_hash). The reference is
+# git's object format, computed here: SHA-1 of "<type> <length>\0<bytes>".
+# Not `git hash-object`: --literally needs git 2.2, and the file should not
+# need the git CLI at all.
 
 sub git_hash {
   my ( $type, $bytes ) = @_;
-  my ( $fh, $file ) = tempfile( UNLINK => 1 );
-  binmode $fh;
-  print {$fh} $bytes;
-  close $fh;
-  # --literally: tree and commit buffers here are not well-formed objects.
-  my $out = qx{git hash-object --literally -t $type $file};
-  chomp $out;
-  return $out;
+  return sha1_hex( $type . ' ' . length($bytes) . "\0" . $bytes );
+}
+
+# Number of files below the object database - what `git count-objects` would
+# see, without the CLI.
+sub object_files {
+  my ($dir) = @_;
+  my $n = 0;
+  File::Find::find( sub { $n++ if -f $_ }, "$dir/.git/objects" );
+  return $n;
 }
 
 subtest 'blob matches git hash-object' => sub {
@@ -85,9 +90,9 @@ subtest 'agrees with a repository and writes nothing' => sub {
     $stored->hex,
     'same oid as blob_create_frombuffer'
   );
-  my $before = qx{git -C $tmp count-objects};
+  my $before = object_files($tmp);
   Git::Native::Oid->from_buffer( "never stored\n", 'blob' );
-  is qx{git -C $tmp count-objects}, $before, 'the object database is untouched';
+  is object_files($tmp), $before, 'the object database is untouched';
 };
 
 subtest 'a character string is bytes when it fits' => sub {
