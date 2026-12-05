@@ -1,0 +1,23 @@
+---
+class: standard
+completed: 2026-12-05T23:10:19Z
+created: 2026-12-05T23:03:41Z
+id: 53
+priority: high
+started: 2026-12-05T23:10:19Z
+status: done
+tags:
+- tests
+- git
+title: t/81 needs git hash-object --literally (git 2.2+)
+updated: 2026-12-05T23:10:19Z
+---
+
+t/81-oid-from-buffer.t takes `git hash-object --literally` as its reference. `--literally` came with git 2.2; with an older git (Debian 8 has 2.1.4, CentOS/RHEL 7 has 1.8.3) every comparison gets an empty string and the file fails ("error: unknown option `literally'"). Without git on PATH it fails the same way. Seen in the pre-release smoke on perl:5.20 (Debian 8 image); machamp, with a newer git, is green.
+
+Done:
+- t/81 no longer depends on the git CLI's version, or not at all. Either the expected oid is computed in the test from git's object format (SHA-1 of "<type> <length>\0<bytes>", Digest::SHA is core), or the file checks for git and for `--literally` and skips with the reason, like t/82 does for a missing git.
+- Red before, green after: show t/81 failing with a git that lacks `--literally` (for example a stub `git` first on PATH that rejects the option, or the perl:5.20 image) and passing with the fix. Full suite green.
+- Any other test that shells out to a git option newer than 2.1 gets the same treatment (grep t/ for git CLI calls).
+
+ac9c922 on ct-1206a: t/81 computes expected oids with Digest::SHA, count-objects replaced by a file count. Red with a stub git rejecting --literally (4/6 subtests failed), green after; full suite 64 files / 625 tests green offline. No Changes entry (test-only). Also found: t/74 and t/82 use 'git -C' (git 1.8.5+), so CentOS 7 git 1.8.3 would fail there too; they skip only on missing git, not on an old one. Not newer than 2.1, left alone.
