@@ -1,0 +1,29 @@
+---
+class: standard
+completed: 2026-12-06T14:57:07Z
+created: 2026-12-06T12:40:10Z
+id: 55
+priority: high
+started: 2026-12-06T14:57:07Z
+status: done
+tags:
+- windows
+- tests
+- bug
+title: 'Windows: t/88 child perl gets a mangled -e script; t/75, t/80, t/89 probes
+  skip with an empty reason'
+updated: 2026-12-06T14:57:07Z
+---
+
+Windows check after the k54 and Alien-Libgit2 cflags fixes (Strawberry 5.42): t/87 passes now, 65 of 66 files green; one red.
+
+1. t/88-config-delete-all.t, tests 4-6: `in_child` hands a multi-line program with double quotes to `open $fh, "-|", $^X, "-Ilib", "-e", $script, $dir`. On Windows the list form still becomes one command line, and the child reports "syntax error at -e line 1, at EOF": the script arrives cut. Every child case fails with exit 255.
+2. t/75-cert-hostkey-layout.t and t/80-push-negotiation-layout.t skip with "cannot link the offsetof probe: " and nothing after it. git2.h compiles now; the link step comes back without an error, but `$linked && -x $linked` is false. Likely cause: gcc on Windows writes `<exe_file>.exe` when exe_file has no extension, so the name the test checks does not exist. t/89 has the same link step.
+
+Done when:
+- t/88 runs its child programs in a form that survives the Windows command line (the repo already does this in t/87: program as a file, started with `$^X` and the file as a list).
+- The probe tests name the executable so Windows finds it (`$Config{_exe}` or whatever CBuilder returns), and a skip reason is never empty.
+- Linux suite green; tests that model the Windows side on Linux where it is cheap (e.g. a script with quotes and newlines through the child helper).
+- One Changes line by the result for Windows users.
+
+Commit 3fdd06b on ct-1206j. t/88: child program is written to a file and started as $^X + file (Win32 turns even list-form pipe opens into one command line, so quotes/newlines in -e were cut). t/75/80/89: CBuilder link_executable returns exe_file as given, but gcc on Windows writes <name>.exe, so -x $linked was false; exe now named with $Config{_exe}, and the link skip reason always carries the expected path. Linux cannot reproduce either failure: the new quotes-and-newlines subtest is a model, green before and after; Windows run is the real check. Linux suite 64 files / 626 tests green.
