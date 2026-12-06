@@ -1,0 +1,24 @@
+---
+class: standard
+completed: 2026-12-06T11:09:51Z
+created: 2026-12-06T11:04:14Z
+id: 54
+priority: high
+started: 2026-12-06T11:09:51Z
+status: done
+tags:
+- windows
+- test
+title: 'Windows: t/87-error-http-status.t hangs (fork server blocked in accept)'
+updated: 2026-12-06T11:09:51Z
+---
+
+Pre-release smoke on Windows (Strawberry 5.42.3): everything up to t/86 passes, t/87-error-http-status.t never finishes (killed after 4 h). The subtest "a real 403 from a local 127.0.0.1 server" forks the HTTP server; on Windows that child is a pseudo-process blocked in accept, alarm and kill TERM do not reach it, and waitpid waits forever (closing the listen socket in the parent does not stop the child either).
+
+Done: t/87 ends on Windows, with the 403 still tested there if possible (a server started as a separate perl process via $^X and a script file, without a shell, is the house pattern) or the subtest skipped on MSWin32 with the reason; Linux suite green. The hub runs the Windows check.
+
+Commit 58730b5 auf Branch ct-1206g. Ursache: fork() ist auf Windows ein Pseudoprozess; das Kind in accept bekommt weder alarm noch kill TERM, waitpid hängt. Fix: t/87 startet den 403-Server als eigenen perl-Prozess ($^X + Skriptdatei, Listenform ohne Shell), Port über STDOUT, Ende per kill KILL + close. Der 403 wird auch auf Windows geprüft. Kein lib/-Fix, daher kein roter Test gegen altes lib/ (der Fehler lag im Test selbst, Hang nur auf Windows). Linux: prove -lr t/ 64 Dateien, 625 Tests grün; Live-Netztests (t/40, t/41) skippen. Windows-Gegenlauf macht der Hub.
+
+Nacharbeit fa21f49: Listenform-open ist auf Win32 erst ab perl 5.22 implementiert und croakt davor; t/87 fängt es per eval ab und überspringt den 403-Subtest mit Grund (Hinweis von perl-developer-cc). Linux: 64 Dateien, 625 Tests grün.
+
+Changes-Nacharbeit: Eintrag nennt nur den Ist-Zustand (siehe Commit auf ct-1206g, Betreff 'Describe the t/87 Windows fix in Changes').
