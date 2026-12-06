@@ -11,7 +11,7 @@ requires 'Throwable::Error';
 requires 'namespace::clean';
 
 on test => sub {
-  requires 'Alien::Libgit2' => '0.003';
+  requires 'Alien::Libgit2' => '0.004';
   requires 'ExtUtils::CBuilder';
   requires 'File::Find';
   requires 'File::Temp';

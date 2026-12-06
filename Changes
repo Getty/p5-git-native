@@ -60,7 +60,7 @@ Revision history for Git-Native
     is a test prerequisite only.
   - SEE ALSO sections for Git::Native::Error, Git::Native::Repository and
     Git::Native::Remote::Result.
-  - Requires Git::Libgit2 0.008; the tests require Alien::Libgit2 0.003.
+  - Requires Git::Libgit2 0.009; the tests require Alien::Libgit2 0.004.
 
 0.006     2026-08-30 14:35:09Z
   - Remote: read the git_cert_hostkey field offsets from
