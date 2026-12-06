@@ -2,7 +2,7 @@
 use Test2::V0;
 use lib 't/lib';
 use TestRepo;
-use IO::Socket::INET;
+use File::Temp;
 use Git::Native;
 use Git::Native::Error;
 
@@ -22,32 +22,48 @@ subtest 'the parser' => sub {
 };
 
 subtest 'a real 403 from a local 127.0.0.1 server' => sub {
-  my $srv = IO::Socket::INET->new(
-    Listen => 5, LocalAddr => '127.0.0.1', LocalPort => 0, Proto => 'tcp', ReuseAddr => 1,
-  ) or skip_all "cannot listen on 127.0.0.1: $!";
-  my $port = $srv->sockport;
+  # The server is a separate perl process started from a script file, as a
+  # list (no shell). A fork() child would be a pseudo-process (thread) on
+  # Windows: blocked in accept it receives neither alarm nor kill TERM, and
+  # waitpid would wait forever.
+  my $tmp    = File::Temp->newdir;
+  my $script = "$tmp/http403.pl";
+  open my $out, '>', $script or skip_all "cannot write $script: $!";
+  print $out <<'SERVER';
+use strict;
+use warnings;
+use IO::Socket::INET;
+$| = 1;
+my $srv = IO::Socket::INET->new(
+  Listen => 5, LocalAddr => '127.0.0.1', LocalPort => 0, Proto => 'tcp', ReuseAddr => 1,
+) or die "listen: $!";
+print $srv->sockport, "\n";
+while ( my $c = $srv->accept ) {
+  my $req = '';
+  while ( my $l = <$c> ) { $req .= $l; last if $l =~ /^\r?\n$/ }
+  my $body = "You have exceeded a secondary rate limit.\n";
+  print $c "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n"
+    . 'Content-Length: ' . length($body) . "\r\nConnection: close\r\n\r\n$body";
+  close $c;
+}
+SERVER
+  close $out or skip_all "cannot write $script: $!";
 
-  my $pid = fork // skip_all "fork failed: $!";
-  if ( !$pid ) {
-    local $SIG{ALRM} = sub { exit 0 };
-    alarm 20;
-    while ( my $c = $srv->accept ) {
-      my $req = '';
-      while ( my $l = <$c> ) { $req .= $l; last if $l =~ /^\r?\n$/ }
-      my $body = "You have exceeded a secondary rate limit.\n";
-      print $c "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n"
-        . 'Content-Length: ' . length($body) . "\r\nConnection: close\r\n\r\n$body";
-      close $c;
-    }
-    exit 0;
+  my $pid = open( my $srv_out, '-|', $^X, $script ) or skip_all "cannot start the server: $!";
+  my $port = <$srv_out>;
+  unless ( defined $port && $port =~ /^(\d+)\s*$/ ) {
+    kill 'KILL', $pid;
+    skip_all 'the server did not report a port';
   }
-  close $srv;
+  $port = $1;
 
   my ( $repo, $dir ) = TestRepo::new_repo();
   my $remote = $repo->remote_anonymous("http://127.0.0.1:$port/r.git");
   my $err = dies { $remote->list_refs };
-  kill 'TERM', $pid;
-  waitpid $pid, 0;
+
+  # a real process on every platform: kill it, then reap it
+  kill 'KILL', $pid;
+  close $srv_out;
 
   isa_ok $err, ['Git::Native::Error'], 'the refused request throws a Git::Native::Error';
   diag "got: " . ( defined $err ? "$err" : 'no exception' ) unless ref $err;
