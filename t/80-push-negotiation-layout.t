@@ -99,6 +99,7 @@ skip_all 'cannot link the offsetof probe: '
 
 open my $probe_fh, '-|', $linked
   or skip_all 'cannot run the offsetof probe: '.$!;
+binmode $probe_fh, ':crlf';    # the probe prints text, the pipe is binary on Windows
 my %probe = map { chomp; split ' ', $_, 2 } <$probe_fh>;
 close $probe_fh;
 skip_all 'the offsetof probe produced no usable output'

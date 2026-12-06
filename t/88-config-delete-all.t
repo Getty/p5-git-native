@@ -30,6 +30,8 @@ sub in_child {
   my $file = Path::Tiny->tempfile( 'git-native-child-XXXXXXXX', SUFFIX => '.pl' );
   $file->spew_utf8($script);
   open my $fh, '-|', $^X, '-Ilib', "$file", "$dir" or die "cannot run perl: $!";
+  # Pipes are binary on Windows while the child prints text: read it as such.
+  binmode $fh, ':crlf';
   local $/;
   $out = <$fh>;
   close $fh;

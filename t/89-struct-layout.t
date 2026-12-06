@@ -240,6 +240,7 @@ unless ($skip_probe) {
   });
   if ( $linked && -x $linked ) {
     if ( open my $fh, '-|', $linked ) {
+      binmode $fh, ':crlf';    # the probe prints text, the pipe is binary on Windows
       %probe = map { chomp; split ' ', $_, 2 } <$fh>;
       close $fh;
     }
