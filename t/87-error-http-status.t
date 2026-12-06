@@ -49,7 +49,11 @@ while ( my $c = $srv->accept ) {
 SERVER
   close $out or skip_all "cannot write $script: $!";
 
-  my $pid = open( my $srv_out, '-|', $^X, $script ) or skip_all "cannot start the server: $!";
+  # List form pipe open exists on Win32 only from perl 5.22; before that it
+  # croaks ("List form of pipe open not implemented") instead of failing.
+  my ( $pid, $srv_out );
+  my $started = eval { $pid = open( $srv_out, '-|', $^X, $script ); 1 };
+  skip_all 'cannot start the server: ' . ( $started ? $! : $@ ) unless $started && $pid;
   my $port = <$srv_out>;
   unless ( defined $port && $port =~ /^(\d+)\s*$/ ) {
     kill 'KILL', $pid;
