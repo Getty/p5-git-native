@@ -25,7 +25,11 @@ sub in_child {
     '$| = 1; my $dir = shift; my $repo = Git::Native->open($dir);',
     $code;
   my $out = '';
-  open my $fh, '-|', $^X, '-Ilib', '-e', $script, "$dir" or die "cannot run perl: $!";
+  # The program goes in a file: on Windows even the list form of a pipe open
+  # becomes one command line, which mangles quotes and newlines in a -e text.
+  my $file = Path::Tiny->tempfile( 'git-native-child-XXXXXXXX', SUFFIX => '.pl' );
+  $file->spew_utf8($script);
+  open my $fh, '-|', $^X, '-Ilib', "$file", "$dir" or die "cannot run perl: $!";
   local $/;
   $out = <$fh>;
   close $fh;
@@ -36,6 +40,16 @@ sub fresh_values {
   my ($dir) = @_;
   return [ local_config_file($dir)->slurp_utf8 =~ /^\s*v\b(?:\s*=\s*(\S+))?\s*$/mg ];
 }
+
+subtest 'in_child survives quotes and newlines in the program' => sub {
+  my ( $init, $dir ) = TestRepo::new_repo();
+  my ( $exit, $sig, $out ) = in_child( $dir, q{
+    my $q = "double \"quoted\"";
+    print "$q\n", 'single \'quoted\'', "\n", "two\nlines\n";
+  } );
+  is $exit, 0, 'the child ran the whole program';
+  is $out, qq{double "quoted"\nsingle 'quoted'\ntwo\nlines\n}, 'quotes and newlines arrive intact';
+};
 
 subtest 'public method' => sub { can_ok 'Git::Native::Config', ['delete_all'] };
 

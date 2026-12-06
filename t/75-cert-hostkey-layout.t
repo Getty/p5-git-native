@@ -2,6 +2,7 @@
 use strict;
 use warnings;
 use Test2::V0;
+use Config;
 use FindBin;
 use lib "$FindBin::Bin/lib";
 use TestRepo;
@@ -107,12 +108,12 @@ skip_all 'cannot compile the offsetof probe - no C compiler on this machine, '
        . join( ' ', grep { length } $compile_err, $compile_log )
   unless $obj;
 
-my $exe = $tmp->child('cert_hostkey_probe')->stringify;
+my $exe = $tmp->child('cert_hostkey_probe' . $Config{_exe})->stringify;
 my ( $linked, $link_err, $link_log ) = run_capturing(sub {
   $builder->link_executable( objects => [$obj], exe_file => $exe );
 });
 skip_all 'cannot link the offsetof probe: '
-       . join( ' ', grep { length } $link_err, $link_log )
+       . join( ' ', grep { length } $link_err, $link_log, "no compiler message; looking for $exe (linker returned " . ( $linked // 'nothing' ) . ")" )
   unless $linked && -x $linked;
 
 open my $probe_fh, '-|', $linked

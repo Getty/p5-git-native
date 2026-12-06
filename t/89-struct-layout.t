@@ -234,7 +234,7 @@ $skip_probe = 'cannot compile the offsetof probe - no C compiler, or the libgit2
 
 my %probe;
 unless ($skip_probe) {
-  my $exe = $tmp->child('layout_probe')->stringify;
+  my $exe = $tmp->child('layout_probe' . $Config{_exe})->stringify;
   my ( $linked, $link_err, $link_log ) = run_capturing(sub {
     $builder->link_executable( objects => [$obj], exe_file => $exe );
   });
@@ -248,7 +248,7 @@ unless ($skip_probe) {
   }
   else {
     $skip_probe = 'cannot link the offsetof probe: '
-      . join( ' ', grep { length } $link_err, $link_log );
+      . join( ' ', grep { length } $link_err, $link_log, "no compiler message; looking for $exe (linker returned " . ( $linked // 'nothing' ) . ")" );
   }
 }
 unless ($skip_probe) {
