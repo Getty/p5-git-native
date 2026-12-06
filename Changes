@@ -2,7 +2,7 @@ Revision history for Git-Native
 
 {{$NEXT}}
   - The test suite passes on Windows: the local HTTP server of t/87 runs as
-    its own perl process instead of a fork() child, which hung there.
+    its own perl process.
   - The test suite no longer needs the git command line in t/81 (git
     hash-object --literally needs git 2.2), so it passes on hosts with an
     older git.
