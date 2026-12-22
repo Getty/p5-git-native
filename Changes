@@ -5,10 +5,12 @@ Revision history for Git-Native
     Alien::Libgit2 0.004. Prerequisites match what lib/ and t/ load.
   - Config: `delete($key)` removes a key from the repository's own config
     file and returns 1 even if unset; `delete_all($key)` removes every value
-    of a multivar. A valueless entry no longer crashes the process: a lone
-    one is deleted, one next to other values throws a Git::Native::Error.
+    of a multivar. A valueless entry does not crash the process: a lone one
+    is deleted, one next to other values throws a Git::Native::Error.
   - Error: `http_status` returns the HTTP status code of a refused
-    smart-HTTP request, undef for any other error.
+    smart-HTTP request, undef for any other error. A libgit2 failure without
+    a message of its own reports `<unknown libgit2 error>` instead of an
+    earlier call's message.
   - Repository: `reference_delete` throws a Git::Native::Error
     (`is_invalid_spec`) for an invalid reference name; `blob_create_frombuffer`
     no longer truncates a string with Perl's UTF-8 flag set (a character
@@ -19,11 +21,10 @@ Revision history for Git-Native
     old and new oid before anything is sent; a false return or an exception
     aborts. A failing credential callback is named in the thrown error.
     known_hosts lookups follow OpenSSH (`[host]:port`, `!host`, `@revoked`).
-  - Error: a libgit2 failure without a message of its own reports
-    `<unknown libgit2 error>` instead of an earlier call's message.
   - Works on perls with 32-bit pointers and integers (i686).
-  - Windows: the test suite passes; Git::Native/WINDOWS documents the
-    missing HOME, file:// URLs for drive paths and the HTTPS CA bundle.
+  - Windows: known_hosts is also found under %USERPROFILE% and
+    %PROGRAMDATA%, the test suite passes, and Git::Native/WINDOWS documents
+    the missing HOME, file:// URLs for drive paths and the HTTPS CA bundle.
   - The test suite passes on hosts with a git older than 2.2.
   - The tarball ships .claude/ and CLAUDE.md and a snapshot of the agent
     context under misc/agent-context/; nothing from either is installed.

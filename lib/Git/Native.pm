@@ -266,7 +266,7 @@ Each argument is the level's I<search path>, not the config file:
 libgit2 appends the filename it expects at that level (C<gitconfig> for
 C<system> and C<programdata>, C<.gitconfig> for C<global>, C<git/config>
 for C<xdg>). Several directories may be given in one string, separated
-by C<:>; the first one that actually holds that file wins — they are
+by C<:> (C<;> on Windows); the first one that actually holds that file wins — they are
 searched, not merged. A literal C<$PATH> in the string (single-quote it
 in Perl) stands for what the level searches right now, so a path can be
 extended instead of replaced. C<undef> resets the level to libgit2's

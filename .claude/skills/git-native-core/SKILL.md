@@ -16,22 +16,23 @@ Touching any of those layers requires going up or down through the same path; ne
 `Git::Libgit2` to call libgit2 directly from a wrapper.
 
 The one accepted exception: a function `Git::Libgit2` does not bind may be looked up locally
-through `Git::Libgit2::FFI::ffi()->function`. Current cases: `git_remote_pushurl`
-(`Remote.pm:874`, `_pushurl`), `git_odb_hash` (`Oid.pm:97`, `from_buffer`),
-`git_config_delete_entry` (`Config.pm:59`, `delete`). Conditions, as those three do it:
+through `Git::Libgit2::FFI::ffi()->function`. Current cases: `git_odb_hash`
+(`Oid->from_buffer`), `git_config_delete_entry` (`Config->delete`) and the level /
+multivar-iterator / `delete_multivar` functions behind `Config->delete_all`. Conditions,
+as they do it:
 
 - **Same handle** — `Git::Libgit2::FFI::ffi()`, the instance `Git::Libgit2` binds on, so the
   library and its opaque type names (`git_remote`, `git_config`) are the same. Never a second
   `FFI::Platypus`.
-- **One place per function** — a file-scoped `my $..._fn`, built with `//=` on first use inside
-  the one sub that calls it, under a comment saying `Git::Libgit2` does not bind it. A
-  function object, not `->attach`: nothing goes into the `Git::Libgit2::FFI` namespace.
+- **One place per function** — a file-scoped `my $..._fn` (or the `_fn` cache in
+  `Config.pm`), built with `//=` on first use, under a comment saying `Git::Libgit2` does
+  not bind it. A function object, not `->attach`: nothing goes into the
+  `Git::Libgit2::FFI` namespace.
 - **`int` returns go through `check_rc`** (`Config->delete` maps `GIT_ENOTFOUND` to success
-  first). `git_remote_pushurl` returns a string, no rc — NULL is undef.
+  first).
 
-A binding in `Git::Libgit2` pays off only once a second distribution needs the same function.
-App::karr is that signal: it attached `git_config_delete_entry` itself until `Config->delete`
-went public, and still attaches `git_remote_pushurl` itself.
+A binding in `Git::Libgit2` pays off only once a second distribution needs the same function;
+once it is bound there (`git_remote_pushurl`), call the binding and drop the local lookup.
 
 ## Memory ownership (CLAUDE.md → "Memory Ownership")
 

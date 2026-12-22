@@ -186,7 +186,7 @@ automatically when the object goes out of scope.
 Reads go through C<get_string>, which libgit2 only supports reliably on a
 B<snapshot> config — get one via L<Git::Native::Repository/config_snapshot>
 or the L<Git::Native::Repository/config_string> convenience. Writes
-(C<set_string>, C<delete>) require a live config from
+(C<set_string>, C<delete>, C<delete_all>) require a live config from
 L<Git::Native::Repository/config>.
 
 A repository config sees the merged view git itself would use: the

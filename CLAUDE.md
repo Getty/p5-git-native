@@ -164,7 +164,7 @@ unprivileged namespace may map only your own uid.
   + diffing remote heads against the expanded local set, then prepending
   `:refs/...` delete refspecs to the push call. `_connect` uses the credential
   callback too, so prune works against authenticated remotes. It connects with
-  `GIT_DIRECTION_FETCH` even on the push path (`Remote.pm:182`, the only
+  `GIT_DIRECTION_FETCH` even on the push path (`list_refs` is the only
   `_connect` call site): `git_remote_ls` needs the ref advertisement, which is
   what upload-pack serves. `GIT_DIRECTION_PUSH` is imported but unused. The
   distinction would only matter against a remote granting write without read
