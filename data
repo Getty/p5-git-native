@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-22T05:09:52Z
+created: 2026-12-22T04:49:52Z
+id: 56
+priority: high
+started: 2026-12-22T05:09:52Z
+status: done
+tags:
+- release
+title: 'Release audit: requirements and docs'
+updated: 2026-12-22T05:09:52Z
+---
+
+Before the 0.007 release: audit cpanfile against what lib/ and t/ load (phases, minimum versions, perl floor), POD, README, Changes.
+
+Release audit done, tree commit-ready, not committed. cpanfile: test now requires IO::Socket::INET (t/87). POD: config search path separator is ';' on Windows; delete_all needs a live config. Changes: Windows known_hosts lookup named, Error entries merged, history wording removed. CLAUDE.md and git-native-core skill: stale line refs and local-FFI-lookup list corrected. prove -lr t: 626 tests PASS (skipped t/40, t/41: no live URL env); no xt/. dzil build ok. bin/smoke perl 5.20 + 5.40 PASS.
+
+2026-12-22 05:09 Committed as 73fe912, pushed to main. Hub check: t/ 626 tests green; smoke PASS on 5.20 and 5.40.
