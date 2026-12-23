@@ -1,6 +1,6 @@
 Revision history for Git-Native
 
-{{$NEXT}}
+0.007     2026-12-23 18:04:50Z
   - Requires Git::Libgit2 0.009 and perl 5.020; the tests require
     Alien::Libgit2 0.004. Prerequisites match what lib/ and t/ load.
   - Config: `delete($key)` removes a key from the repository's own config
