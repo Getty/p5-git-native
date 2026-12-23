@@ -1,0 +1,27 @@
+---
+class: standard
+completed: 2026-12-23T04:24:09Z
+created: 2026-12-23T01:47:54Z
+id: 57
+priority: high
+started: 2026-12-23T04:24:09Z
+status: done
+tags:
+- windows
+- tests
+- release
+title: 'Tests on old Strawberry perls: t/88 on 5.20, a hang on 5.32'
+updated: 2026-12-23T04:24:09Z
+---
+
+Windows smoke 2026-12-23 with Alien::Libgit2 0.004 building on every Strawberry from 5.20 on; Git::Native is green on 5.24, 5.28, 5.36, 5.38, 5.40, 5.42.
+- 5.20.3.3: t/88-config-delete-all.t, four subtests: "List form of pipe open not implemented" (in_child, line 32). Windows perls have it from 5.22 on; t/87 already copes.
+- 5.32.1.1: t/79-push-negotiation.t exits 29 without output, then the run hangs in t/87-error-http-status.t until the four hour limit. Suspected: the known fault of Strawberry up to 5.34 (gcc 8.3), where croak inside eval kills the process with 0xC00000FF; the server t/87 started then survives and holds the pipe of the harness.
+
+Done looks like: t/88 runs or skips cleanly before 5.22 on Windows; the server of t/87 ends by itself after a while, whatever happens to the test; the cause on 5.32 is named by measurement; the smoke on 5.20 is green, on 5.32 it at least ends.
+
+Cause on 5.32 (measured): toolchain. Passing any FFI closure to a native function kills Strawberry 5.30-5.34 with 0xC000001D, with FFI::Platypus alone; 5.26, 5.28, 5.36 work. push/fetch/list_refs/status do not work there for users. Tests skip those parts by probe; t/87 server ends after 30s; t/88 runs on 5.20. Full t/ PASS on Windows 5.20.3.3 and 5.32.1.1 and here. Uncommitted, to review. Leftover on machoke: PID 6616 http403.pl from the k12 run, not killed.
+
+Corrects the cause named before: not the Perl version as such. libffi-7__.dll of Strawberry 5.30-5.34 uses BMI1 (blsr at +0x2281, gdb); machoke's Sandy Bridge guest has no BMI1, hence 0xC000001D on the first FFI closure. So no POD/README note; one Changes entry about the tests; TestRepo comment and skip text name the cause. prove t/ PASS here, built POD ok. Uncommitted, to review.
+
+Review corrections done: user-facing Changes entry, probe needs its marker, t/49 and t/46 skips narrowed, END comment, IO::Select in cpanfile test section. prove t/ PASS; forced-probe run of the 8 affected files PASS. No Windows run, uncommitted.
