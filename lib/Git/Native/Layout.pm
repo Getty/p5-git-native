@@ -1,7 +1,7 @@
 # ABSTRACT: C struct layout of the libgit2 structs Git::Native reads and writes
 
 package Git::Native::Layout;
-our $VERSION = '0.007';
+our $VERSION = '0.008';
 use strict;
 use warnings;
 use Carp ();

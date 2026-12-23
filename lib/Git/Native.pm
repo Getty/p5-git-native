@@ -1,7 +1,7 @@
 # ABSTRACT: Native Git for Perl via libgit2 (FFI, no fork/exec)
 
 package Git::Native;
-our $VERSION = '0.007';
+our $VERSION = '0.008';
 use strict;
 use warnings;
 use Carp ();

@@ -1,7 +1,7 @@
 # ABSTRACT: A libgit2 remote (fetch / push)
 
 package Git::Native::Remote;
-our $VERSION = '0.007';
+our $VERSION = '0.008';
 use Moo;
 use Carp ();
 use Scalar::Util ();
