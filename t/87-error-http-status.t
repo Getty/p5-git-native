@@ -21,7 +21,16 @@ subtest 'the parser' => sub {
   ok !Git::Native::Error->can('http_body'), 'there is no http_body: libgit2 does not expose it';
 };
 
+# Kills the server if it is still running when this perl exits, also after a
+# die. No END runs when the process is killed; the server's own 30 s limit
+# covers that.
+my $server_pid;
+END { kill 'KILL', $server_pid if $server_pid }
+
 subtest 'a real 403 from a local 127.0.0.1 server' => sub {
+  # list_refs hands libgit2 a certificate callback.
+  skip_all $TestRepo::NO_CLOSURES if TestRepo::closures_kill_perl();
+
   # The server is a separate perl process started from a script file, as a
   # list (no shell). A fork() child would be a pseudo-process (thread) on
   # Windows: blocked in accept it receives neither alarm nor kill TERM, and
@@ -32,15 +41,29 @@ subtest 'a real 403 from a local 127.0.0.1 server' => sub {
   print $out <<'SERVER';
 use strict;
 use warnings;
+use IO::Select;
 use IO::Socket::INET;
 $| = 1;
 my $srv = IO::Socket::INET->new(
   Listen => 5, LocalAddr => '127.0.0.1', LocalPort => 0, Proto => 'tcp', ReuseAddr => 1,
 ) or die "listen: $!";
 print $srv->sockport, "\n";
-while ( my $c = $srv->accept ) {
+
+# The server ends by itself: a test process that dies without running any of
+# its own cleanup must not leave it behind (on Windows it would hold the
+# harness' pipe open). select() bounds every wait, alarm would not on Windows.
+my $end = time + 30;
+sub readable {
+  my ($handle) = @_;
+  my $left = $end - time;
+  return $left > 0 && IO::Select->new($handle)->can_read($left);
+}
+while ( readable($srv) ) {
+  my $c = $srv->accept or next;
   my $req = '';
-  while ( my $l = <$c> ) { $req .= $l; last if $l =~ /^\r?\n$/ }
+  while ( $req !~ /\r?\n\r?\n/ && readable($c) ) {
+    sysread( $c, $req, 4096, length $req ) or last;
+  }
   my $body = "You have exceeded a secondary rate limit.\n";
   print $c "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n"
     . 'Content-Length: ' . length($body) . "\r\nConnection: close\r\n\r\n$body";
@@ -54,9 +77,11 @@ SERVER
   my ( $pid, $srv_out );
   my $started = eval { $pid = open( $srv_out, '-|', $^X, $script ); 1 };
   skip_all 'cannot start the server: ' . ( $started ? $! : $@ ) unless $started && $pid;
+  $server_pid = $pid;
   my $port = <$srv_out>;
   unless ( defined $port && $port =~ /^(\d+)\s*$/ ) {
     kill 'KILL', $pid;
+    undef $server_pid;
     skip_all 'the server did not report a port';
   }
   $port = $1;
@@ -67,6 +92,7 @@ SERVER
 
   # a real process on every platform: kill it, then reap it
   kill 'KILL', $pid;
+  undef $server_pid;
   close $srv_out;
 
   isa_ok $err, ['Git::Native::Error'], 'the refused request throws a Git::Native::Error';

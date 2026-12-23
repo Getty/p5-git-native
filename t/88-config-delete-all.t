@@ -24,18 +24,21 @@ sub in_child {
     'use lib "t/lib"; use TestRepo; use Git::Native; use Git::Native::Error;',
     '$| = 1; my $dir = shift; my $repo = Git::Native->open($dir);',
     $code;
-  my $out = '';
-  # The program goes in a file: on Windows even the list form of a pipe open
-  # becomes one command line, which mangles quotes and newlines in a -e text.
+  # The program goes in a file: on Windows the arguments become one command
+  # line, which mangles quotes and newlines in a -e text. Its output goes to a
+  # file too: the list form of a pipe open exists on Win32 only from perl 5.22.
   my $file = Path::Tiny->tempfile( 'git-native-child-XXXXXXXX', SUFFIX => '.pl' );
   $file->spew_utf8($script);
-  open my $fh, '-|', $^X, '-Ilib', "$file", "$dir" or die "cannot run perl: $!";
-  # Pipes are binary on Windows while the child prints text: read it as such.
-  binmode $fh, ':crlf';
-  local $/;
-  $out = <$fh>;
-  close $fh;
-  return ( $? >> 8, $? & 127, $out // '' );
+  my $outfile = Path::Tiny->tempfile('git-native-child-out-XXXXXXXX');
+  open my $stdout, '>&', \*STDOUT or die "cannot dup STDOUT: $!";
+  open STDOUT, '>', "$outfile" or die "cannot redirect STDOUT: $!";
+  my $rc     = system $^X, '-Ilib', "$file", "$dir";
+  my $status = $?;
+  open STDOUT, '>&', $stdout or die "cannot restore STDOUT: $!";
+  die "cannot run perl: $!" if $rc == -1;
+  # On Windows the child writes CRLF: read it as text.
+  my $out = $outfile->slurp( { binmode => ':crlf' } );
+  return ( $status >> 8, $status & 127, $out );
 }
 
 sub fresh_values {

@@ -6,6 +6,8 @@ use Git::Native;
 use Git::Libgit2 qw( GIT_EUSER );
 use Path::Tiny;
 
+skip_all $TestRepo::NO_CLOSURES if TestRepo::closures_kill_perl();
+
 # git_remote_callbacks.push_negotiation runs after the remote advertised its
 # refs and before anything is sent: `src` is what the remote holds for the ref
 # now, `dst` what the push is about to write. A non-zero return aborts. That

@@ -16,6 +16,7 @@ on test => sub {
   requires 'File::Find';
   requires 'File::Temp';
   requires 'FindBin';
+  requires 'IO::Select';
   requires 'IO::Socket::INET';
   requires 'Path::Tiny';
   requires 'Test2::V0';

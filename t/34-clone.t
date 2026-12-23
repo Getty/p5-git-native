@@ -8,6 +8,9 @@ use TestRepo;
 use Path::Tiny;
 use Git::Native;
 
+# The fixture is built with push.
+plan skip_all => $TestRepo::NO_CLOSURES if TestRepo::closures_kill_perl();
+
 # Build a source repo with one commit, clone it via file://.
 my $tmp_src  = Path::Tiny->tempdir;
 my $tmp_dst  = Path::Tiny->tempdir;

@@ -9,6 +9,8 @@ use Path::Tiny;
 use Git::Native;
 use Git::Libgit2 qw( GIT_STATUS_CURRENT GIT_STATUS_WT_NEW GIT_STATUS_WT_MODIFIED );
 
+plan skip_all => $TestRepo::NO_CLOSURES if TestRepo::closures_kill_perl();
+
 # The flag assertions below go through the GIT_STATUS_* constants rather than
 # the raw bit values (128 / 256 / 0) they happen to have: the flags being
 # tested come out of libgit2 itself, so a constant that drifted away from the

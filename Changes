@@ -26,6 +26,9 @@ Revision history for Git-Native
     %PROGRAMDATA%, the test suite passes, and Git::Native/WINDOWS documents
     the missing HOME, file:// URLs for drive paths and the HTTPS CA bundle.
   - The test suite passes on hosts with a git older than 2.2.
+  - On Strawberry Perl 5.30 to 5.34 on a CPU without BMI1 the libffi shipped
+    with perl crashes on FFI closures, so push, fetch, list_refs and status do
+    not work there; their tests are skipped.
   - The tarball ships .claude/ and CLAUDE.md and a snapshot of the agent
     context under misc/agent-context/; nothing from either is installed.
   - SEE ALSO sections for Git::Native::Error, Git::Native::Repository and

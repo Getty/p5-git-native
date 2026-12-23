@@ -6,6 +6,9 @@ use Path::Tiny;
 use Git::Native;
 use Git::Libgit2 qw( GIT_STATUS_CURRENT GIT_STATUS_WT_DELETED );
 
+# The fixture is built with push.
+skip_all $TestRepo::NO_CLOSURES if TestRepo::closures_kill_perl();
+
 # Git::Native::Index - karr ticket #24.
 #
 # The index answers "does git track this path". The working tree cannot answer
