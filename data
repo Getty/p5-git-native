@@ -1,0 +1,21 @@
+---
+class: standard
+created: 2026-12-24T09:14:51Z
+id: 58
+priority: medium
+status: backlog
+tags:
+- windows
+- tests
+title: 'Tests: closures_kill_perl starts a crashing child twice and waits for Windows
+  Error Reporting'
+updated: 2026-12-24T09:14:51Z
+---
+
+t/lib/TestRepo.pm, closures_kill_perl, on Strawberry 5.30 to 5.34 with a CPU without BMI1. Measured in karr (k386, t/lib/TestClosures.pm has the fixed probe):
+
+- plain system() takes the status 0xC000001D for a failed spawn, warns "Can't spawn" and runs the child a second time through cmd.exe. `system 1, ...` plus waitpid does not.
+- Windows Error Reporting holds the crashed child about 10 s. SetErrorMode(0x0003) in the probe child: 11.96 s down to 1.09 s.
+- an ordinary die in the cast should not count as a crash: wrap it in eval.
+
+Tests only, no release needed for it.
